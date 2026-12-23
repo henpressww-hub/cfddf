@@ -1,160 +1,160 @@
 name: APK
 on:
-push:
-workflow_dispatch:
+  push:
+  workflow_dispatch:
 permissions:
-contents: write
+  contents: write
 jobs:
-apk:
-runs-on: ubuntu-latest
-steps:
-- uses: actions/checkout@v6
-- uses: actions/setup-java@v5
-with:
-distribution: temurin
-java-version: 17
-- uses: gradle/actions/setup-gradle@v6
-with:
-gradle-version: '8.9'
-- name: Создать Android-проект
-run: |
-mkdir -p a/src/main/java/app/shakal a/src/main/assets
-cp index.html a/src/main/assets/
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
+      - name: Создать Android-проект
+        run: |
+          mkdir -p a/src/main/java/app/shakal a/src/main/assets
+          cp index.html a/src/main/assets/
 
-      cat > a/settings.gradle <<'EOF'
-      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-      rootProject.name = 'shakalizator'
-      EOF
+          cat > a/settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'shakalizator'
+          EOF
 
-      cat > a/build.gradle <<'EOF'
-      plugins { id 'com.android.application' version '8.7.3' }
-      android {
-        namespace 'app.shakal'
-        compileSdk 34
-        defaultConfig {
-          applicationId 'app.shakal'
-          minSdk 29
-          targetSdk 34
-          versionCode 1
-          versionName '1.0'
-        }
-      }
-      EOF
-
-      cat > a/src/main/AndroidManifest.xml <<'EOF'
-      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-        <application android:label="Шакализатор" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-          <activity android:name=".MainActivity" android:exported="true"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
-            <intent-filter>
-              <action android:name="android.intent.action.MAIN"/>
-              <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-          </activity>
-        </application>
-      </manifest>
-      EOF
-
-      cat > a/src/main/java/app/shakal/MainActivity.java <<'EOF'
-      package app.shakal;
-
-      import android.app.Activity;
-      import android.content.*;
-      import android.net.Uri;
-      import android.os.*;
-      import android.provider.MediaStore;
-      import android.util.Base64;
-      import android.view.WindowManager;
-      import android.webkit.*;
-      import android.widget.Toast;
-      import java.io.OutputStream;
-      import java.util.Scanner;
-
-      public class MainActivity extends Activity {
-        private ValueCallback<Uri[]> picker;
-        private OutputStream out;
-
-        // перехватывает скачивание и передаёт файл в Android по частям
-        private static final String JS =
-          "(function(){const orig=HTMLAnchorElement.prototype.click;"
-          + "async function save(a){const b=await (await fetch(a.href)).blob();"
-          + "Android.start(a.download,b.type.split(';')[0]);"
-          + "for(let p=0;p<b.size;p+=524288){const u=await new Promise(ok=>{const r=new FileReader();"
-          + "r.onload=()=>ok(r.result);r.readAsDataURL(b.slice(p,p+524288))});"
-          + "Android.chunk(u.slice(u.indexOf(',')+1))}Android.end()}"
-          + "HTMLAnchorElement.prototype.click=function(){this.download?save(this):orig.call(this)};"
-          + "document.addEventListener('click',e=>{const a=e.target.closest('a[download]');"
-          + "if(a){e.preventDefault();save(a)}},true)})()";
-
-        @Override
-        protected void onCreate(Bundle state) {
-          super.onCreate(state);
-          getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-          WebView web = new WebView(this);
-          setContentView(web);
-          web.getSettings().setJavaScriptEnabled(true);
-          web.getSettings().setMediaPlaybackRequiresUserGesture(false);
-          web.addJavascriptInterface(this, "Android");
-          web.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageFinished(WebView v, String url) { v.evaluateJavascript(JS, null); }
-          });
-          web.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
-              picker = cb;
-              Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
-                .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/*", "audio/*"});
-              startActivityForResult(i, 1);
-              return true;
+          cat > a/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+            namespace 'app.shakal'
+            compileSdk 34
+            defaultConfig {
+              applicationId 'app.shakal'
+              minSdk 29
+              targetSdk 34
+              versionCode 1
+              versionName '1.0'
             }
-          });
-          try (Scanner s = new Scanner(getAssets().open("index.html"), "UTF-8")) {
-            web.loadDataWithBaseURL("https://shakal.local/", s.useDelimiter("\\A").next(),
-              "text/html", "UTF-8", null);
-          } catch (Exception e) { toast("Не открылся index.html"); }
-        }
+          }
+          EOF
 
-        @Override
-        protected void onActivityResult(int req, int res, Intent data) {
-          if (picker == null) return;
-          picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
-          picker = null;
-        }
+          cat > a/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Шакализатор" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
 
-        private void toast(String text) {
-          runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
-        }
+          cat > a/src/main/java/app/shakal/MainActivity.java <<'EOF'
+          package app.shakal;
 
-        @JavascriptInterface
-        public void start(String name, String mime) {
-          try {
-            ContentValues c = new ContentValues();
-            c.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            c.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-            Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c);
-            out = getContentResolver().openOutputStream(uri);
-          } catch (Exception e) { out = null; }
-        }
+          import android.app.Activity;
+          import android.content.*;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.view.WindowManager;
+          import android.webkit.*;
+          import android.widget.Toast;
+          import java.io.OutputStream;
+          import java.util.Scanner;
 
-        @JavascriptInterface
-        public void chunk(String data) {
-          try { out.write(Base64.decode(data, Base64.DEFAULT)); }
-          catch (Exception e) { out = null; }
-        }
+          public class MainActivity extends Activity {
+            private ValueCallback<Uri[]> picker;
+            private OutputStream out;
 
-        @JavascriptInterface
-        public void end() {
-          try { out.close(); toast("Сохранено в папку «Загрузки»"); }
-          catch (Exception e) { toast("Не удалось сохранить файл"); }
-          out = null;
-        }
-      }
-      EOF
-  - name: Собрать APK
-    run: gradle -p a assembleDebug
-  - name: Выложить APK в Releases
-    env:
-      GH_TOKEN: ${{ github.token }}
-    run: gh release create "v${{ github.run_number }}" a/build/outputs/apk/debug/shakalizator-debug.apk --title "Шакализатор ${{ github.run_number }}" --notes "APK для Android 10 и новее"
+            // перехватывает скачивание и передаёт файл в Android по частям
+            private static final String JS =
+              "(function(){const orig=HTMLAnchorElement.prototype.click;"
+              + "async function save(a){const b=await (await fetch(a.href)).blob();"
+              + "Android.start(a.download,b.type.split(';')[0]);"
+              + "for(let p=0;p<b.size;p+=524288){const u=await new Promise(ok=>{const r=new FileReader();"
+              + "r.onload=()=>ok(r.result);r.readAsDataURL(b.slice(p,p+524288))});"
+              + "Android.chunk(u.slice(u.indexOf(',')+1))}Android.end()}"
+              + "HTMLAnchorElement.prototype.click=function(){this.download?save(this):orig.call(this)};"
+              + "document.addEventListener('click',e=>{const a=e.target.closest('a[download]');"
+              + "if(a){e.preventDefault();save(a)}},true)})()";
+
+            @Override
+            protected void onCreate(Bundle state) {
+              super.onCreate(state);
+              getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+              WebView web = new WebView(this);
+              setContentView(web);
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+              web.addJavascriptInterface(this, "Android");
+              web.setWebViewClient(new WebViewClient() {
+                @Override
+                public void onPageFinished(WebView v, String url) { v.evaluateJavascript(JS, null); }
+              });
+              web.setWebChromeClient(new WebChromeClient() {
+                @Override
+                public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                  picker = cb;
+                  Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/*", "audio/*"});
+                  startActivityForResult(i, 1);
+                  return true;
+                }
+              });
+              try (Scanner s = new Scanner(getAssets().open("index.html"), "UTF-8")) {
+                web.loadDataWithBaseURL("https://shakal.local/", s.useDelimiter("\\A").next(),
+                  "text/html", "UTF-8", null);
+              } catch (Exception e) { toast("Не открылся index.html"); }
+            }
+
+            @Override
+            protected void onActivityResult(int req, int res, Intent data) {
+              if (picker == null) return;
+              picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+              picker = null;
+            }
+
+            private void toast(String text) {
+              runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
+            }
+
+            @JavascriptInterface
+            public void start(String name, String mime) {
+              try {
+                ContentValues c = new ContentValues();
+                c.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                c.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c);
+                out = getContentResolver().openOutputStream(uri);
+              } catch (Exception e) { out = null; }
+            }
+
+            @JavascriptInterface
+            public void chunk(String data) {
+              try { out.write(Base64.decode(data, Base64.DEFAULT)); }
+              catch (Exception e) { out = null; }
+            }
+
+            @JavascriptInterface
+            public void end() {
+              try { out.close(); toast("Сохранено в папку «Загрузки»"); }
+              catch (Exception e) { toast("Не удалось сохранить файл"); }
+              out = null;
+            }
+          }
+          EOF
+      - name: Собрать APK
+        run: gradle -p a assembleDebug
+      - name: Выложить APK в Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v${{ github.run_number }}" a/build/outputs/apk/debug/shakalizator-debug.apk --title "Шакализатор ${{ github.run_number }}" --notes "APK для Android 10 и новее"
