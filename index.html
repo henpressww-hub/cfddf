@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Шакализатор</title>
+<style>
+:root{color-scheme:light dark;--bg:#c9ccc4;--fg:#14140f;--pan:#e4e5df;--hot:#c4007a}
+@media(prefers-color-scheme:dark){:root{--bg:#20221d;--fg:#eceee4;--pan:#2d3028;--hot:#ff4fb6}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px Verdana,sans-serif}
+main{max-width:960px;margin:auto;padding:14px}
+h1{font:44px Impact,"Arial Narrow",sans-serif;margin:0 0 10px;text-shadow:3px 0 var(--hot),-3px 0 #00a7b5}
+section{background:var(--pan);border:2px solid var(--fg);padding:12px;margin-bottom:12px}
+canvas,video{width:100%;max-height:60vh;object-fit:contain;background:#000}
+video{max-height:160px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+input[type=range]{width:100%;accent-color:var(--hot)}
+button,select,input[type=text],input[type=number]{font:inherit;padding:8px 10px;margin:3px;border:2px solid var(--fg);background:var(--pan);color:var(--fg)}
+button{cursor:pointer}button:disabled{opacity:.4}
+.main{background:var(--hot);color:#fff}
+input[type=number]{width:80px}
+</style>
+</head>
+<body>
+<main>
+<h1>Шакализатор</h1>
+<section>
+  <label>Выбери видео или аудио: <input type="file" id="file" accept="video/*,audio/*"></label>
+  <p id="status" role="status">Файл никуда не отправляется, всё считается на твоём устройстве.</p>
+  <canvas id="out" width="640" height="360"></canvas>
+  <video id="src" playsinline controls></video>
+  <div>
+    <button id="play" disabled>Смотреть / пауза</button>
+    <button id="save" class="main" disabled>Сохранить видео</button>
+    <button id="stop" disabled>Остановить запись</button>
+    <button id="shot" disabled>Сохранить кадр</button>
+  </div>
+  <div id="link"></div>
+</section>
+<section id="presets">Готовые режимы: </section>
+<section><div class="grid" id="sliders"></div></section>
+<section>
+  <label><input type="checkbox" id="mirror"> Отзеркалить</label>
+  <label><input type="checkbox" id="pitch"> Менять голос вместе со скоростью</label><br>
+  <input type="text" id="top" placeholder="Текст сверху">
+  <input type="text" id="bottom" placeholder="Текст снизу"><br>
+  Обрезать: с <input type="number" id="from" min="0" value="0" step="0.1"> до <input type="number" id="to" min="0" step="0.1"> сек.
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const video=$('src'),out=$('out'),ox=out.getContext('2d');
+const small=document.createElement('canvas'),sx=small.getContext('2d',{willReadFrequently:true});
+
+// ключ, название, мин, макс, шаг
+const S=[
+['h','Разрешение, строк',24,480,4],['fps','Кадров в секунду',1,30,1],
+['q','Качество JPEG, %',1,100,1],['vbr','Битрейт видео, кбит/с',20,3000,10],
+['noise','Зерно',0,150,1],['post','Цветов на канал',2,64,1],
+['sat','Насыщенность, %',0,400,5],['con','Контраст, %',50,300,5],
+['shift','Расслоение цвета',0,20,1],['lines','Полосы развёртки, %',0,90,5],
+['ghost','Шлейф, %',0,90,5],['glitch','Глитчи, %',0,100,1],
+['freeze','Зависания кадра, %',0,95,1],['speed','Скорость, %',50,200,5],
+['sr','Частота звука, Гц',1500,44100,100],['bits','Битность звука',2,16,1],
+['drive','Перегруз звука',1,40,1],['low','Срез верхних, Гц',500,20000,100],
+['high','Срез нижних, Гц',20,2000,10],['hiss','Шипение, %',0,40,1],
+['drop','Заикания звука, %',0,60,1],['abr','Битрейт звука, кбит/с',6,192,2]];
+
+const clean={h:480,fps:30,q:100,vbr:3000,noise:0,post:64,sat:100,con:100,shift:0,lines:0,ghost:0,glitch:0,freeze:0,speed:100,sr:44100,bits:16,drive:1,low:20000,high:20,hiss:0,drop:0,abr:192};
+const P={
+'Без порчи':{},
+'Старый телефон':{h:120,fps:12,q:25,vbr:100,noise:15,post:24,sr:8000,bits:8,drive:2,low:3400,high:300,abr:16},
+'VHS-кассета':{h:240,fps:24,q:50,vbr:500,noise:35,sat:140,shift:4,lines:35,ghost:45,glitch:8,sr:22000,low:5000,high:90,hiss:6},
+'Пережаренный мем':{h:180,fps:20,q:5,vbr:250,noise:20,post:8,sat:350,con:220,sr:16000,bits:7,drive:14,low:9000,abr:32},
+'Камера наблюдения':{h:96,fps:5,q:15,vbr:80,noise:50,sat:0,con:140,lines:40,freeze:15,sr:6000,bits:6,low:2500,high:400,hiss:10,abr:12},
+'Полный ад':{h:48,fps:7,q:1,vbr:20,noise:90,post:4,sat:300,con:200,shift:8,ghost:50,glitch:60,freeze:35,sr:3500,bits:4,drive:25,low:3000,high:250,hiss:15,drop:25,abr:6}};
+const v={...clean};
+
+for(const [k,name,min,max,step] of S){
+  const l=document.createElement('label');
+  l.innerHTML=`${name}: <b id="n_${k}"></b><input type="range" id="r_${k}" min="${min}" max="${max}" step="${step}">`;
+  $('sliders').append(l);
+  $('r_'+k).oninput=e=>{v[k]=+e.target.value;apply(k)};
+}
+function apply(k){
+  $('n_'+k).textContent=v[k];
+  if(k==='speed')video.playbackRate=video.defaultPlaybackRate=v.speed/100;
+  if(k==='fps')startLoop();
+  if(ac){lp.frequency.value=v.low;hp.frequency.value=v.high}
+}
+function preset(name){
+  Object.assign(v,clean,P[name]);
+  for(const [k] of S){$('r_'+k).value=v[k];apply(k)}
+}
+for(const name in P){
+  const b=document.createElement('button');
+  b.textContent=name;b.onclick=()=>preset(name);$('presets').append(b);
+}
+
+// Звук
+let ac,lp,hp,dest,rec,timer;
+function initAudio(){
+  if(ac){ac.resume();return}
+  ac=new AudioContext();
+  const node=ac.createScriptProcessor(2048,2,2);
+  const hold=[0,0],count=[0,0];let mute=0;
+  node.onaudioprocess=e=>{
+    const playing=!video.paused;
+    if(mute>0)mute--;else if(Math.random()<v.drop/300)mute=1+Math.random()*4|0;
+    const every=Math.max(1,ac.sampleRate/v.sr),steps=2**(v.bits-1);
+    for(let c=0;c<2;c++){
+      const i=e.inputBuffer.getChannelData(c),o=e.outputBuffer.getChannelData(c);
+      for(let n=0;n<o.length;n++){
+        if(++count[c]>=every){
+          count[c]-=every;
+          let s=Math.max(-1,Math.min(1,i[n]*v.drive));
+          if(v.bits<16)s=Math.round(s*steps)/steps;
+          hold[c]=s;
+        }
+        o[n]=!playing||mute?0:(hold[c]+(Math.random()-.5)*v.hiss/100)*(v.drive>1?.6:1);
+      }
+    }
+  };
+  hp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=v.high;
+  lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=v.low;
+  dest=ac.createMediaStreamDestination();
+  ac.createMediaElementSource(video).connect(node).connect(hp).connect(lp);
+  lp.connect(ac.destination);lp.connect(dest);
+}
+
+// Картинка
+let busy=false;
+function render(){
+  if(busy||video.readyState<2||Math.random()<v.freeze/100)return;
+  const vw=video.videoWidth||640,vh=video.videoHeight||360;
+  const h=v.h,w=Math.max(2,Math.round(h*vw/vh));
+  if(small.width!==w||small.height!==h){small.width=w;small.height=h}
+  sx.save();
+  if($('mirror').checked){sx.translate(w,0);sx.scale(-1,1)}
+  sx.globalAlpha=1-v.ghost/100;
+  if(video.videoWidth)sx.drawImage(video,0,0,w,h);
+  else{sx.fillStyle='#000';sx.fillRect(0,0,w,h)}
+  sx.restore();
+  const img=sx.getImageData(0,0,w,h),d=img.data,src=d.slice();
+  const sat=v.sat/100,con=v.con/100,st=255/(v.post-1),sh=Math.round(v.shift*w/320);
+  for(let y=0,i=0;y<h;y++){
+    const dark=y%3===0?1-v.lines/100:1;
+    for(let x=0;x<w;x++,i+=4){
+      const r=src[(y*w+Math.min(w-1,x+sh))*4],g=src[i+1],b=src[(y*w+Math.max(0,x-sh))*4+2];
+      const gray=.3*r+.59*g+.11*b,n=(Math.random()-.5)*v.noise;
+      [r,g,b].forEach((c,j)=>{
+        c=(gray+(c-gray)*sat-128)*con+128+n;
+        if(v.post<64)c=Math.round(c/st)*st;
+        d[i+j]=c*dark;
+      });
+    }
+  }
+  sx.putImageData(img,0,0);
+  for(let n=0;n<8;n++)if(Math.random()<v.glitch/200){
+    const y=Math.random()*h|0,t=1+Math.random()*h/8|0;
+    sx.drawImage(small,0,y,w,t,(Math.random()-.5)*w/3,y,w,t);
+  }
+  sx.font=`${Math.max(8,h/9)}px Impact,sans-serif`;sx.textAlign='center';
+  sx.lineWidth=Math.max(2,h/60);sx.strokeStyle='#000';sx.fillStyle='#fff';
+  for(const [id,y] of [['top',h/8+2],['bottom',h-h/30-2]]){
+    sx.strokeText($(id).value,w/2,y,w-4);sx.fillText($(id).value,w/2,y,w-4);
+  }
+  busy=true;
+  small.toBlob(async blob=>{
+    try{
+      const bmp=await createImageBitmap(blob);
+      ox.imageSmoothingEnabled=false;
+      ox.drawImage(bmp,0,0,out.width,out.height);
+      bmp.close();
+    }finally{busy=false}
+  },'image/jpeg',v.q/100);
+}
+function startLoop(){clearInterval(timer);timer=setInterval(render,1000/v.fps)}
+
+// Файл и управление
+let name='video';
+$('file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  if(rec&&rec.state!=='inactive')rec.stop();
+  URL.revokeObjectURL(video.src);
+  name=f.name.replace(/\.[^.]+$/,'');
+  video.src=URL.createObjectURL(f);
+};
+video.onloadedmetadata=()=>{
+  const h=Math.min(480,video.videoHeight||360)&~1;
+  out.height=h;out.width=Math.round(h*(video.videoWidth||640)/(video.videoHeight||360))&~1;
+  $('from').value=0;$('to').value=isFinite(video.duration)?video.duration.toFixed(1):'';
+  video.preservesPitch=!$('pitch').checked;
+  for(const id of ['play','save','shot'])$(id).disabled=false;
+  $('status').textContent='Готово. Выбери режим и нажми «Смотреть».';
+};
+video.onerror=()=>$('status').textContent='Браузер не смог открыть файл. Попробуй MP4 или WebM.';
+video.onplay=initAudio;
+$('pitch').onchange=e=>video.preservesPitch=!e.target.checked;
+$('play').onclick=()=>{initAudio();video.paused?video.play():video.pause()};
+
+function download(blob,file){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=file;a.textContent='Скачать '+file;
+  $('link').replaceChildren(a);a.click();
+}
+$('shot').onclick=()=>out.toBlob(b=>download(b,name+'_кадр.png'));
+
+$('save').onclick=async()=>{
+  initAudio();video.pause();
+  const from=+$('from').value||0,to=+$('to').value||Infinity;
+  if(to<=from){$('status').textContent='Конец обрезки должен быть позже начала.';return}
+  await new Promise(ok=>{video.onseeked=ok;video.currentTime=from});
+  const type=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t));
+  const stream=new MediaStream([...out.captureStream(30).getVideoTracks(),...dest.stream.getAudioTracks()]);
+  const parts=[];
+  rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:v.vbr*1000,audioBitsPerSecond:v.abr*1000});
+  rec.ondataavailable=e=>parts.push(e.data);
+  const watch=setInterval(()=>{
+    $('status').textContent=`Записываю: ${video.currentTime.toFixed(1)} сек. Не сворачивай вкладку.`;
+    if(video.ended||video.currentTime>=to)rec.stop();
+  },100);
+  rec.onstop=()=>{
+    clearInterval(watch);video.pause();
+    $('save').disabled=false;$('stop').disabled=true;$('file').disabled=false;
+    download(new Blob(parts,{type}),name+'_шакал.'+(type.includes('mp4')?'mp4':'webm'));
+    $('status').textContent='Видео готово. Если не скачалось само, нажми на ссылку ниже.';
+  };
+  $('save').disabled=true;$('stop').disabled=false;$('file').disabled=true;
+  render();rec.start(1000);video.play();
+};
+$('stop').onclick=()=>rec.stop();
+
+preset('Старый телефон');
+</script>
+</body>
+</html>
